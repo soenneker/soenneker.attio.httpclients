@@ -14,6 +14,8 @@ namespace Soenneker.Attio.HttpClients;
 /// <inheritdoc cref="IAttioOpenApiHttpClient" />
 public sealed class AttioOpenApiHttpClient : IAttioOpenApiHttpClient
 {
+    private readonly string _httpClientCacheKey = $"{nameof(AttioOpenApiHttpClient)}:{Guid.NewGuid():N}";
+
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
@@ -27,7 +29,7 @@ public sealed class AttioOpenApiHttpClient : IAttioOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(nameof(AttioOpenApiHttpClient), (config: _config, baseUrl: _config["Attio:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["Attio:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
         {
             var apiKey = state.config.GetStringStrict("Attio:ApiKey");
             string authHeaderName = state.config["Attio:AuthHeaderName"] ?? "Authorization";
@@ -47,11 +49,11 @@ public sealed class AttioOpenApiHttpClient : IAttioOpenApiHttpClient
 
     public void Dispose()
     {
-        _httpClientCache.RemoveSync(nameof(AttioOpenApiHttpClient));
+        _httpClientCache.RemoveSync(_httpClientCacheKey);
     }
 
     public ValueTask DisposeAsync()
     {
-        return _httpClientCache.Remove(nameof(AttioOpenApiHttpClient));
+        return _httpClientCache.Remove(_httpClientCacheKey);
     }
 }
