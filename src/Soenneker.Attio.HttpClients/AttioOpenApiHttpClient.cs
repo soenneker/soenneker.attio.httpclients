@@ -14,12 +14,17 @@ namespace Soenneker.Attio.HttpClients;
 /// <inheritdoc cref="IAttioOpenApiHttpClient" />
 public sealed class AttioOpenApiHttpClient : IAttioOpenApiHttpClient
 {
-    private readonly string _httpClientCacheKey = $"{nameof(AttioOpenApiHttpClient)}:{Guid.NewGuid():N}";
+    private const string _cacheKeyPrefix = nameof(AttioOpenApiHttpClient) + ":";
+    private readonly string _httpClientCacheKey = string.Create(_cacheKeyPrefix.Length + 32, Guid.NewGuid(), static (buffer, id) =>
+    {
+        _cacheKeyPrefix.AsSpan().CopyTo(buffer);
+        id.TryFormat(buffer[_cacheKeyPrefix.Length..], out _, "N");
+    });
 
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
-    private const string _prodBaseUrl = "https://api.attio.com";
+    private static readonly Uri _prodBaseAddress = new("https://api.attio.com");
 
     public AttioOpenApiHttpClient(IHttpClientCache httpClientCache, IConfiguration config)
     {
@@ -29,16 +34,17 @@ public sealed class AttioOpenApiHttpClient : IAttioOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["Attio:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, _config, static config =>
         {
-            var apiKey = state.config.GetStringStrict("Attio:ApiKey");
-            string authHeaderName = state.config["Attio:AuthHeaderName"] ?? "Authorization";
-            string authHeaderValueTemplate = state.config["Attio:AuthHeaderValueTemplate"] ?? "Bearer {token}";
-            string authHeaderValue = authHeaderValueTemplate.Replace("{token}", apiKey, StringComparison.Ordinal);
+            string? baseUrl = config["Attio:ClientBaseUrl"];
+            var apiKey = config.GetStringStrict("Attio:ApiKey");
+            string authHeaderName = config["Attio:AuthHeaderName"] ?? "Authorization";
+            string? template = config["Attio:AuthHeaderValueTemplate"];
+            string authHeaderValue = template is null ? "Bearer " + apiKey : template.Replace("{token}", apiKey, StringComparison.Ordinal);
 
             return new HttpClientOptions
             {
-                BaseAddress = new Uri(state.baseUrl),
+                BaseAddress = baseUrl is null ? _prodBaseAddress : new Uri(baseUrl),
                 DefaultRequestHeaders = new Dictionary<string, string>
                 {
                     {authHeaderName, authHeaderValue},
